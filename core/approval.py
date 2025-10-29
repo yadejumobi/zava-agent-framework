@@ -153,20 +153,56 @@ or provides constructive feedback for future submissions.
             print(f"APPROVAL MANAGER: Original request question: {response.original_request.question[:50]}..." if hasattr(response.original_request, 'question') else "N/A")
 
         print("Processing human approval response...")
-        human_input = (response.data or "").strip().lower()
-        print(f"APPROVAL MANAGER: Human input normalized: '{human_input}'")
+        human_input = (response.data or "").strip()
+        print(f"APPROVAL MANAGER: Human input (original): '{human_input}'")
 
-        # Parse human input into routing decision
-        approved = human_input in ["yes", "y", "approve", "approved"]
+        # The button click sends the decision as the first part: "yes" (Approve) or "no" (Reject)
+        # Optional feedback may follow on a new line
+        # Parse by extracting the first line and first word to determine the decision
+        
+        human_input_lower = human_input.lower().strip()
+        
+        # Get the first line (before any newlines) - this is where the button sends "yes" or "no"
+        lines = human_input_lower.split('\n')
+        first_line = lines[0].strip() if lines else ""
+        
+        # Get the first word from the first line (should be "yes", "no", "y", "n", etc.)
+        words_in_first_line = first_line.split()
+        first_word = words_in_first_line[0] if words_in_first_line else ""
+        
+        # Extract any feedback (everything after the first line)
+        feedback_text = '\n'.join(lines[1:]).strip() if len(lines) > 1 else ""
+        
+        # Define approval and rejection keywords
+        approved_keywords = ["yes", "y", "approve", "approved"]
+        rejected_keywords = ["no", "n", "reject", "rejected", "deny", "denied"]
+        
+        # Determine approval status: check first word OR if first line starts with approval keyword
+        # Priority: explicit "no" rejection > explicit "yes" approval
+        if first_word in rejected_keywords or any(first_line.startswith(kw) for kw in rejected_keywords):
+            approved = False
+        elif first_word in approved_keywords or any(first_line.startswith(kw) for kw in approved_keywords):
+            approved = True
+        else:
+            # Default to False (reject) if unclear to be safe
+            approved = False
+            print(f"APPROVAL MANAGER: WARNING - Could not determine decision from: '{first_line}'")
+        
+        print(f"APPROVAL MANAGER: First line: '{first_line}', First word: '{first_word}'")
+        print(f"APPROVAL MANAGER: Feedback extracted: '{feedback_text}'")
         print(f"APPROVAL MANAGER: Approval status: {approved}")
 
         # Get analysis content from the original request
         analysis_content = response.original_request.analysis_content if response.original_request else ""
         print(f"APPROVAL MANAGER: Analysis content length: {len(analysis_content)} chars")
 
+        # Use the extracted feedback text (everything after first line) if available, 
+        # otherwise fall back to full response data
+        final_feedback = feedback_text if feedback_text else (response.data or "")
+        
         decision = ZavaApprovalDecision(
             approved=approved,
-            feedback=response.data or "",
+            feedback=final_feedback,
             analysis_content=analysis_content
         )
         print(f"APPROVAL MANAGER: Created decision: {decision}")
@@ -193,15 +229,38 @@ def concept_approval_condition(decision: Any) -> bool:
     print(f"CONDITION: Decision type: {type(decision)}")
     print(f"CONDITION: Decision value: {decision}")
 
-    # Handle RequestResponse from human approver
+    # FIRST: Check if decision is ZavaApprovalDecision (highest priority)
+    if isinstance(decision, ZavaApprovalDecision):
+        result = decision.approved
+        print(f"CONDITION: ZavaApprovalDecision approval result: {result}")
+        print(f"CONDITION: Decision details - approved: {decision.approved}, feedback: '{decision.feedback}'")
+        print("=" * 60)
+        return result
+
+    # Check if decision is wrapped in something with data attribute
     if hasattr(decision, 'data'):
         print(f"CONDITION: Has data attribute, data type: {type(decision.data)}")
         print(f"CONDITION: Data value: {decision.data}")
 
+        # Check if data is ZavaApprovalDecision
+        if isinstance(decision.data, ZavaApprovalDecision):
+            result = decision.data.approved
+            print(f"CONDITION: Wrapped ZavaApprovalDecision approval result: {result}")
+            print(f"CONDITION: Decision details - approved: {decision.data.approved}, feedback: '{decision.data.feedback}'")
+            print("=" * 60)
+            return result
+
         # Handle nested RequestResponse
         if hasattr(decision.data, 'data'):
             print("CONDITION: Detected nested RequestResponse - extracting inner data")
-            response_text = str(decision.data.data).lower().strip()
+            inner_data = decision.data.data
+            # Check if inner data is ZavaApprovalDecision
+            if isinstance(inner_data, ZavaApprovalDecision):
+                result = inner_data.approved
+                print(f"CONDITION: Nested ZavaApprovalDecision approval result: {result}")
+                print("=" * 60)
+                return result
+            response_text = str(inner_data).lower().strip()
         else:
             response_text = str(decision.data).lower().strip()
 
@@ -214,14 +273,6 @@ def concept_approval_condition(decision: Any) -> bool:
     if isinstance(decision, str):
         result = decision.lower().strip() in ['yes', 'y', 'approve', 'approved']
         print(f"CONDITION: String approval check result: {result} (decision: '{decision}')")
-        print("=" * 60)
-        return result
-
-    # Handle ZavaApprovalDecision objects
-    if isinstance(decision, ZavaApprovalDecision):
-        result = decision.approved
-        print(f"CONDITION: ZavaApprovalDecision approval result: {result}")
-        print(f"CONDITION: Decision details - approved: {decision.approved}, feedback: '{decision.feedback}'")
         print("=" * 60)
         return result
 
@@ -259,15 +310,38 @@ def concept_rejection_condition(decision: Any) -> bool:
     print(f"CONDITION: Decision type: {type(decision)}")
     print(f"CONDITION: Decision value: {decision}")
 
-    # Handle RequestResponse from human approver
+    # FIRST: Check if decision is ZavaApprovalDecision (highest priority)
+    if isinstance(decision, ZavaApprovalDecision):
+        result = not decision.approved
+        print(f"CONDITION: ZavaApprovalDecision rejection result: {result}")
+        print(f"CONDITION: Decision details - approved: {decision.approved}, feedback: '{decision.feedback}'")
+        print("=" * 60)
+        return result
+
+    # Check if decision is wrapped in something with data attribute
     if hasattr(decision, 'data'):
         print(f"CONDITION: Has data attribute, data type: {type(decision.data)}")
         print(f"CONDITION: Data value: {decision.data}")
 
+        # Check if data is ZavaApprovalDecision
+        if isinstance(decision.data, ZavaApprovalDecision):
+            result = not decision.data.approved
+            print(f"CONDITION: Wrapped ZavaApprovalDecision rejection result: {result}")
+            print(f"CONDITION: Decision details - approved: {decision.data.approved}, feedback: '{decision.data.feedback}'")
+            print("=" * 60)
+            return result
+
         # Handle nested RequestResponse
         if hasattr(decision.data, 'data'):
             print("CONDITION: Detected nested RequestResponse - extracting inner data")
-            response_text = str(decision.data.data).lower().strip()
+            inner_data = decision.data.data
+            # Check if inner data is ZavaApprovalDecision
+            if isinstance(inner_data, ZavaApprovalDecision):
+                result = not inner_data.approved
+                print(f"CONDITION: Nested ZavaApprovalDecision rejection result: {result}")
+                print("=" * 60)
+                return result
+            response_text = str(inner_data).lower().strip()
         else:
             response_text = str(decision.data).lower().strip()
 
@@ -280,14 +354,6 @@ def concept_rejection_condition(decision: Any) -> bool:
     if isinstance(decision, str):
         result = decision.lower().strip() in ['no', 'n', 'reject', 'rejected', 'deny', 'denied']
         print(f"CONDITION: String rejection check result: {result} (decision: '{decision}')")
-        print("=" * 60)
-        return result
-
-    # Handle ZavaApprovalDecision objects
-    if isinstance(decision, ZavaApprovalDecision):
-        result = not decision.approved
-        print(f"CONDITION: ZavaApprovalDecision rejection result: {result}")
-        print(f"CONDITION: Decision details - approved: {decision.approved}, feedback: '{decision.feedback}'")
         print("=" * 60)
         return result
 
