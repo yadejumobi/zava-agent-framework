@@ -1,1 +1,52 @@
+# Environment variables and secrets
 .env
+.env.local
+.env.*.local
+*.env
+.venv
+
+# Python cache and compiled files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environments
+venv/
+env/
+ENV/
+.venv/
+.uv/
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Generated reports and diagrams (runtime outputs)
+zava_approved_concept_*.md
+zava_concept_rejection_*.md
+zava_workflow_diagram_*.mmd
+zava_workflow_visualization_*
+
+# Logs and temporary files
+*.log
+*.tmp
+*.temp
+
+# OS files
+Thumbs.db
+.DS_Store
+
+# Test coverage
+.coverage
+htmlcov/
+.pytest_cache/
